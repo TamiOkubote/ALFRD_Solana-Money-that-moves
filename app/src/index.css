@@ -144,14 +144,14 @@ body .wallet-adapter-modal-title { font-size: 0.8rem; line-height: 1.6; }
 
 .facts {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 0.35rem 1rem;
   margin: 0 0 1rem;
   padding: 0.75rem;
   border: 2px dashed var(--dim);
 }
 .facts dt { color: var(--dim); }
-.facts dd { margin: 0; color: var(--ink); }
+.facts dd { margin: 0; color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
 .meter { color: var(--green); letter-spacing: -0.05em; }
 
 .table-scroll { overflow-x: auto; }
