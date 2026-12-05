@@ -1,0 +1,86 @@
+import { useCallback, useMemo, useState } from 'react'
+import { ConnectionProvider, WalletProvider } from '@solana/wallet-adapter-react'
+import { WalletModalProvider, WalletMultiButton } from '@solana/wallet-adapter-react-ui'
+import '@solana/wallet-adapter-react-ui/styles.css'
+import { ActivityLog } from './components/ActivityLog'
+import { CreateEventPanel } from './components/CreateEventPanel'
+import { EventPanel } from './components/EventPanel'
+import { UsdcPanel } from './components/UsdcPanel'
+import type { ActivityEntry, RunAction } from './lib/activity'
+import { RPC_URL, explorerUrl, shortKey } from './lib/config'
+import { HOOK_PROGRAM_ID, PROGRAM_ID } from './lib/program'
+
+const DEVNET_USDC = '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU'
+
+function Dashboard() {
+  const [usdcMint, setUsdcMintState] = useState(() => localStorage.getItem('usdcMint') ?? DEVNET_USDC)
+  const [selectedEvent, setSelectedEvent] = useState('')
+  const [entries, setEntries] = useState<ActivityEntry[]>([])
+  const [refreshKey, setRefreshKey] = useState(0)
+
+  const setUsdcMint = (mint: string) => {
+    localStorage.setItem('usdcMint', mint)
+    setUsdcMintState(mint)
+  }
+
+  const run: RunAction = useCallback(async (label, action, sigOf) => {
+    const id = Date.now() + Math.random()
+    try {
+      const result = await action()
+      const sig = sigOf ? sigOf(result) : typeof result === 'string' ? result : undefined
+      setEntries((prev) => [{ id, ok: true, label, detail: 'Confirmed', sig }, ...prev])
+      return result
+    } catch (e) {
+      const detail = e instanceof Error ? e.message : String(e)
+      setEntries((prev) => [{ id, ok: false, label, detail }, ...prev])
+      return undefined
+    } finally {
+      setRefreshKey((k) => k + 1)
+    }
+  }, [])
+
+  return (
+    <div className="layout">
+      <header>
+        <div>
+          <h1>Anti-Scalp Tickets</h1>
+          <p className="muted small">
+            Escrow{' '}
+            <a href={explorerUrl('address', PROGRAM_ID.toBase58())} target="_blank" rel="noreferrer">
+              {shortKey(PROGRAM_ID)}
+            </a>{' '}
+            · Hook{' '}
+            <a href={explorerUrl('address', HOOK_PROGRAM_ID.toBase58())} target="_blank" rel="noreferrer">
+              {shortKey(HOOK_PROGRAM_ID)}
+            </a>{' '}
+            · {RPC_URL}
+          </p>
+        </div>
+        <WalletMultiButton />
+      </header>
+      <main>
+        <div className="column">
+          <UsdcPanel usdcMint={usdcMint} setUsdcMint={setUsdcMint} run={run} refreshKey={refreshKey} />
+          <CreateEventPanel usdcMint={usdcMint} run={run} onCreated={(e) => setSelectedEvent(e.toBase58())} />
+          <ActivityLog entries={entries} />
+        </div>
+        <div className="column wide">
+          <EventPanel selected={selectedEvent} setSelected={setSelectedEvent} run={run} refreshKey={refreshKey} />
+        </div>
+      </main>
+    </div>
+  )
+}
+
+export default function App() {
+  const wallets = useMemo(() => [], [])
+  return (
+    <ConnectionProvider endpoint={RPC_URL} config={{ commitment: 'confirmed' }}>
+      <WalletProvider wallets={wallets} autoConnect>
+        <WalletModalProvider>
+          <Dashboard />
+        </WalletModalProvider>
+      </WalletProvider>
+    </ConnectionProvider>
+  )
+}
