@@ -3,7 +3,7 @@ import { PublicKey } from '@solana/web3.js'
 import { useProvider } from '../lib/useProvider'
 import { createEvent } from '../lib/actions'
 import type { RunAction } from '../lib/activity'
-import { toBaseUnits } from '../lib/config'
+import { RESALE_CAP_PERCENT, formatUsdc, toBaseUnits } from '../lib/config'
 
 interface Props {
   usdcMint: string
@@ -17,6 +17,14 @@ export function CreateEventPanel({ usdcMint, run, onCreated }: Props) {
   const [faceValue, setFaceValue] = useState('50')
   const [maxSupply, setMaxSupply] = useState('100')
   const [artist, setArtist] = useState('')
+
+  const capPreview = (() => {
+    try {
+      return formatUsdc(Math.floor((toBaseUnits(faceValue) * RESALE_CAP_PERCENT) / 100))
+    } catch {
+      return '—'
+    }
+  })()
 
   const submit = async () => {
     if (!provider) return
@@ -38,7 +46,7 @@ export function CreateEventPanel({ usdcMint, run, onCreated }: Props) {
 
   return (
     <section className="card">
-      <h2>2. Venue: create an event</h2>
+      <h2>02 · Venue: new gig</h2>
       <label>
         Name
         <input value={name} onChange={(e) => setName(e.target.value)} maxLength={64} />
@@ -54,11 +62,12 @@ export function CreateEventPanel({ usdcMint, run, onCreated }: Props) {
         </label>
       </div>
       <label>
-        Opening artist wallet (receives 50% of resale markup)
+        Opening artist wallet
         <input value={artist} onChange={(e) => setArtist(e.target.value.trim())} placeholder="Artist wallet address" />
       </label>
+      <p className="hint">Resale cap {capPreview} USDC · artist gets 50% of any markup</p>
       <button disabled={!provider || !usdcMint || !artist} onClick={submit}>
-        Create event
+        &gt; Create event
       </button>
     </section>
   )

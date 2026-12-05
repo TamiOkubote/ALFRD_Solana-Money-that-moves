@@ -37,13 +37,13 @@ export function UsdcPanel({ usdcMint, setUsdcMint, run, refreshKey }: Props) {
 
   return (
     <section className="card">
-      <h2>1. Payment token (USDC)</h2>
+      <h2>01 · Payment token</h2>
       <label>
         USDC mint
         <input value={usdcMint} onChange={(e) => setUsdcMint(e.target.value.trim())} placeholder="USDC mint address" />
       </label>
-      <p className="muted">
-        Your balance: <strong>{balance}</strong>
+      <p className="balance">
+        BALANCE <strong>{balance}</strong> <span className="muted">USDC</span>
         {usdcMint && (
           <>
             {' · '}
@@ -54,6 +54,7 @@ export function UsdcPanel({ usdcMint, setUsdcMint, run, refreshKey }: Props) {
         )}
       </p>
       <button
+        className="block"
         disabled={!provider}
         onClick={() =>
           provider &&
@@ -64,7 +65,7 @@ export function UsdcPanel({ usdcMint, setUsdcMint, run, refreshKey }: Props) {
           }, (r) => r.sig)
         }
       >
-        Create demo USDC mint (+1,000 to me)
+        + Create demo USDC (1,000 to me)
       </button>
       <div className="row">
         <input value={recipient} onChange={(e) => setRecipient(e.target.value.trim())} placeholder="Recipient wallet (blank = me)" />

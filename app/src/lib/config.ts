@@ -23,7 +23,8 @@ export const formatUsdc = (baseUnits: number | bigint): string =>
   })
 
 /** Plain decimal string (no locale grouping) suitable for an editable input. */
-export const toInputValue = (baseUnits: number): string => (baseUnits / 10 ** USDC_DECIMALS).toFixed(USDC_DECIMALS)
+export const toInputValue = (baseUnits: number): string =>
+  (baseUnits / 10 ** USDC_DECIMALS).toFixed(USDC_DECIMALS).replace(/\.?0+$/, '')
 
 /** Parses a non-negative USDC amount like "55" or "55.5" into base units. */
 export const toBaseUnits = (usdc: string): number => {
