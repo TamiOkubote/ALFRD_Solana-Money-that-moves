@@ -12,7 +12,7 @@ import {
   type EventInfo,
 } from '../lib/actions'
 import type { RunAction } from '../lib/activity'
-import { RESALE_CAP_PERCENT, explorerUrl, formatUsdc, shortKey, toBaseUnits } from '../lib/config'
+import { RESALE_CAP_PERCENT, explorerUrl, formatUsdc, shortKey, toBaseUnits, toInputValue } from '../lib/config'
 
 interface EventRow extends EventInfo {
   name: string
@@ -72,9 +72,12 @@ export function EventPanel({ selected, setSelected, run, refreshKey }: Props) {
     const me = provider.wallet.publicKey
     const all = await program.account.ticket.all([{ memcmp: { offset: 8, bytes: selected } }])
     const mints = all.map((t) => t.account.mint)
+    const chunks = Array.from({ length: Math.ceil(mints.length / 100) }, (_, i) => mints.slice(i * 100, i * 100 + 100))
     const [listings, atas] = await Promise.all([
-      program.account.listing.fetchMultiple(mints.map(listingPda)),
-      provider.connection.getMultipleAccountsInfo(mints.map((m) => ticketAta(m, me))),
+      Promise.all(chunks.map((c) => program.account.listing.fetchMultiple(c.map(listingPda)))).then((r) => r.flat()),
+      Promise.all(chunks.map((c) => provider.connection.getMultipleAccountsInfo(c.map((m) => ticketAta(m, me))))).then(
+        (r) => r.flat(),
+      ),
     ])
     setTickets(
       all
@@ -125,7 +128,7 @@ export function EventPanel({ selected, setSelected, run, refreshKey }: Props) {
             <dt>Face value</dt>
             <dd>{formatUsdc(event.faceValue)} USDC</dd>
             <dt>Resale cap ({RESALE_CAP_PERCENT}%)</dt>
-            <dd>{formatUsdc((event.faceValue * RESALE_CAP_PERCENT) / 100)} USDC</dd>
+            <dd>{formatUsdc(Math.floor((event.faceValue * RESALE_CAP_PERCENT) / 100))} USDC</dd>
             <dt>Sold</dt>
             <dd>
               {event.minted} / {event.maxSupply}
@@ -175,7 +178,7 @@ export function EventPanel({ selected, setSelected, run, refreshKey }: Props) {
 function TicketActions({ ticket, event, run }: { ticket: TicketRow; event: EventRow; run: RunAction }) {
   const provider = useProvider()!
   const me = provider.wallet.publicKey
-  const [price, setPrice] = useState(formatUsdc((event.faceValue * RESALE_CAP_PERCENT) / 100).replace(/,/g, ''))
+  const [price, setPrice] = useState(toInputValue(Math.floor((event.faceValue * RESALE_CAP_PERCENT) / 100)))
   const [recipient, setRecipient] = useState('')
   const mySale = ticket.listing?.seller.equals(me)
 
@@ -233,7 +236,7 @@ function TicketActions({ ticket, event, run }: { ticket: TicketRow; event: Event
         {ticket.listing && !mySale && (
           <button
             onClick={() =>
-              run(`Buy resale #${ticket.serial}`, () => buyTicket(provider, event, ticket.mint, ticket.listing!.seller))
+              run(`Buy resale #${ticket.serial}`, () => buyTicket(provider, event, ticket.mint, ticket.listing!.seller, ticket.listing!.price))
             }
           >
             Buy for {formatUsdc(ticket.listing.price)} USDC

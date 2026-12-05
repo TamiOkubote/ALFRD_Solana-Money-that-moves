@@ -22,7 +22,15 @@ export const formatUsdc = (baseUnits: number | bigint): string =>
     maximumFractionDigits: 6,
   })
 
-export const toBaseUnits = (usdc: string): number => Math.round(Number(usdc) * 10 ** USDC_DECIMALS)
+/** Plain decimal string (no locale grouping) suitable for an editable input. */
+export const toInputValue = (baseUnits: number): string => (baseUnits / 10 ** USDC_DECIMALS).toFixed(USDC_DECIMALS)
+
+/** Parses a non-negative USDC amount like "55" or "55.5" into base units. */
+export const toBaseUnits = (usdc: string): number => {
+  const value = usdc.trim()
+  if (!/^\d+(\.\d+)?$/.test(value)) throw new Error(`Invalid USDC amount: "${usdc}"`)
+  return Math.round(Number(value) * 10 ** USDC_DECIMALS)
+}
 
 export const shortKey = (key: { toBase58(): string } | string): string => {
   const s = typeof key === 'string' ? key : key.toBase58()

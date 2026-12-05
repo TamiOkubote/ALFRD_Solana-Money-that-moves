@@ -20,6 +20,7 @@ import {
   createTransferCheckedWithTransferHookInstruction,
   getAssociatedTokenAddressSync,
   getMinimumBalanceForRentExemptMint,
+  getMint,
 } from '@solana/spl-token'
 import { USDC_DECIMALS } from './config'
 import {
@@ -118,6 +119,10 @@ export async function createEvent(
   provider: AnchorProvider,
   args: { eventId: bigint; name: string; faceValue: number; maxSupply: number; artist: PublicKey; usdcMint: PublicKey },
 ): Promise<{ event: PublicKey; sig: string }> {
+  const mint = await getMint(provider.connection, args.usdcMint, undefined, await tokenProgramOf(provider, args.usdcMint))
+  if (mint.decimals !== USDC_DECIMALS) {
+    throw new Error(`Payment mint must have ${USDC_DECIMALS} decimals like USDC (has ${mint.decimals})`)
+  }
   const program = getProgram(provider)
   const venue = provider.wallet.publicKey
   const event = eventPda(venue, args.eventId)
@@ -224,13 +229,14 @@ export async function buyTicket(
   event: EventInfo,
   mint: PublicKey,
   seller: PublicKey,
+  maxPrice: number,
 ): Promise<string> {
   const program = getProgram(provider)
   const buyer = provider.wallet.publicKey
   const usdcProgram = await tokenProgramOf(provider, event.usdcMint)
   const usdcAta = (owner: PublicKey) => getAssociatedTokenAddressSync(event.usdcMint, owner, true, usdcProgram)
   const ix = await program.methods
-    .buyTicket()
+    .buyTicket(new BN(maxPrice))
     .accountsPartial({
       buyer,
       seller,
