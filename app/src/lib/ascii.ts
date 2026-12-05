@@ -13,6 +13,6 @@ export const bar = (value: number, total: number, width = 20): string => {
 }
 
 /** On-chain errors that show the anti-scalping rules doing their job. */
-const RULE_ERRORS = ['TransferNotThroughEscrow', 'PriceExceedsResaleCap', 'DepositWithoutListing', 'PriceAboveMaximum', 'SoldOut']
+const RULE_ERRORS = ['TransferNotThroughEscrow', 'PriceExceedsResaleCap', 'DepositWithoutListing', 'PriceAboveMaximum', 'SoldOut', 'IsNotCurrentlyTransferring', 'CannotBuyOwnListing', 'ConstraintHasOne']
 
 export const isRuleRejection = (detail: string): boolean => RULE_ERRORS.some((code) => detail.startsWith(code))

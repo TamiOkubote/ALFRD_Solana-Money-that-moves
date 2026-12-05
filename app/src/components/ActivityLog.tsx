@@ -4,10 +4,10 @@ import { explorerUrl } from '../lib/config'
 
 const time = (id: number) => new Date(id).toLocaleTimeString([], { hour12: false })
 
-export function ActivityLog({ entries }: { entries: ActivityEntry[] }) {
+export function ActivityLog({ entries, simulated = false }: { entries: ActivityEntry[]; simulated?: boolean }) {
   return (
     <section className="card terminal">
-      <h2>Activity log</h2>
+      <h2>{simulated ? 'Simulated tx log' : 'Activity log'}</h2>
       <ul className="log">
         {entries.length === 0 && (
           <li className="muted">
@@ -26,7 +26,8 @@ export function ActivityLog({ entries }: { entries: ActivityEntry[] }) {
                 {blocked ? '  └─ contract says no: ' : '  └─ '}
                 {e.detail}
               </span>
-              {e.sig && (
+              {e.sig && simulated && <span className="muted">{`  └─ sim sig ${e.sig.slice(0, 8)}…${e.sig.slice(-8)}`}</span>}
+              {e.sig && !simulated && (
                 <a href={explorerUrl('tx', e.sig)} target="_blank" rel="noreferrer">
                   {'  └─ view tx ↗'}
                 </a>

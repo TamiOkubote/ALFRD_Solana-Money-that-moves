@@ -5,6 +5,7 @@ import '@solana/wallet-adapter-react-ui/styles.css'
 import { ActivityLog } from './components/ActivityLog'
 import { CreateEventPanel } from './components/CreateEventPanel'
 import { EventPanel } from './components/EventPanel'
+import { SimulationView } from './components/SimulationView'
 import { UsdcPanel } from './components/UsdcPanel'
 import type { ActivityEntry, RunAction } from './lib/activity'
 import { RPC_URL, explorerUrl, shortKey } from './lib/config'
@@ -18,6 +19,12 @@ function Dashboard() {
   const [selectedEvent, setSelectedEvent] = useState('')
   const [entries, setEntries] = useState<ActivityEntry[]>([])
   const [refreshKey, setRefreshKey] = useState(0)
+  const [mode, setModeState] = useState<'live' | 'sim'>(() => (location.hash === '#sim' ? 'sim' : 'live'))
+
+  const setMode = (m: 'live' | 'sim') => {
+    history.replaceState(null, '', m === 'sim' ? '#sim' : location.pathname)
+    setModeState(m)
+  }
 
   const setUsdcMint = (mint: string) => {
     localStorage.setItem('usdcMint', mint)
@@ -61,8 +68,20 @@ function Dashboard() {
             · RPC {RPC_URL}
           </p>
         </div>
-        <WalletMultiButton />
+        <div className="header-actions">
+          <nav className="tabs" aria-label="Mode">
+            <button className={mode === 'live' ? 'active' : ''} onClick={() => setMode('live')}>
+              Live
+            </button>
+            <button className={mode === 'sim' ? 'active' : ''} onClick={() => setMode('sim')}>
+              Simulation
+            </button>
+          </nav>
+          {mode === 'live' && <WalletMultiButton />}
+        </div>
       </header>
+      {mode === 'sim' && <SimulationView />}
+      {mode === 'live' && (
       <main>
         <div className="column">
           <UsdcPanel usdcMint={usdcMint} setUsdcMint={setUsdcMint} run={run} refreshKey={refreshKey} />
@@ -73,6 +92,7 @@ function Dashboard() {
           <EventPanel selected={selectedEvent} setSelected={setSelectedEvent} run={run} refreshKey={refreshKey} />
         </div>
       </main>
+      )}
     </div>
   )
 }
