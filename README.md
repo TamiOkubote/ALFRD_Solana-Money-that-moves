@@ -57,12 +57,12 @@ They are separate programs because the escrow moves tickets by CPI into Token-20
 | Program | Instruction | Signer | Description |
 | :--- | :--- | :--- | :--- |
 | `ticket_hook` | `initialize_extra_account_meta_list` | Payer (CPI from `mint_ticket`) | Initializes the `ExtraAccountMetaList` PDA required by Token-2022 for the ticket mint. |
-| `ticket_hook` | `transfer_hook` | Token-2022 Runtime (CPI) | Validates that every ticket movement enters or exits the mint's Escrow Vault. |
+| `ticket_hook` | `transfer_hook` | Token-2022 Runtime (CPI) | Validates that every ticket movement enters or exits the mint's Escrow Vault; deposits also require an open listing. |
 | `anti_scalp_tickets` | `create_event` | Venue | Creates an event with face value, max supply, payment mint (USDC) and opening artist wallet. |
 | `anti_scalp_tickets` | `mint_ticket` | Fan (Primary Buyer) | Charges face value to the venue, mints a 1-supply Token-2022 ticket with the transfer hook, revokes the mint authority, and initializes the hook's meta list. |
 | `anti_scalp_tickets` | `list_ticket` | Ticket Holder (Seller) | Enforces the `<= 110%` face-value cap, records listing state, and escrows the ticket. |
-| `anti_scalp_tickets` | `cancel_listing` | Seller | Closes the listing and returns the ticket from escrow. |
-| `anti_scalp_tickets` | `buy_ticket` | Secondary Buyer | Settles USDC payments (face value + 50/50 artist markup split) and releases the ticket. |
+| `anti_scalp_tickets` | `cancel_listing` | Seller | Closes the listing and vault (refunding rent) and returns the ticket to the seller's ATA. |
+| `anti_scalp_tickets` | `buy_ticket` | Secondary Buyer | Settles USDC payments (face value + 50/50 artist markup split) up to the buyer's `max_price`, releases the ticket and closes the vault. |
 
 ---
 

@@ -13,9 +13,18 @@
 use anchor_lang::prelude::*;
 use anchor_spl::{
     associated_token::AssociatedToken,
-    token_2022::{spl_token_2022, Token2022},
+    token_2022::{
+        spl_token_2022::{
+            self,
+            extension::{
+                transfer_fee::TransferFeeConfig, BaseStateWithExtensions, StateWithExtensions,
+            },
+        },
+        Token2022,
+    },
     token_interface::{
-        self, Mint, MintTo, SetAuthority, TokenAccount, TokenInterface, TransferChecked,
+        self, CloseAccount, Mint, MintTo, SetAuthority, TokenAccount, TokenInterface,
+        TransferChecked,
     },
 };
 use ticket_hook::program::TicketHook;
@@ -48,6 +57,7 @@ pub mod anti_scalp_tickets {
         require!(face_value > 0, TicketError::InvalidFaceValue);
         require!(max_supply > 0, TicketError::InvalidMaxSupply);
         require!(name.len() <= MAX_EVENT_NAME_LEN, TicketError::NameTooLong);
+        assert_no_transfer_fee(&ctx.accounts.usdc_mint.to_account_info())?;
 
         ctx.accounts.event.set_inner(Event {
             venue: ctx.accounts.venue.key(),
@@ -149,6 +159,8 @@ pub mod anti_scalp_tickets {
             &ctx.accounts.ticket_mint,
             &ctx.accounts.escrow_vault,
             &ctx.accounts.seller.to_account_info(),
+            &ctx.accounts.listing.to_account_info(),
+            &ctx.accounts.escrow_program,
             &ctx.accounts.extra_account_meta_list,
             &ctx.accounts.hook_program,
             &[],
@@ -173,14 +185,26 @@ pub mod anti_scalp_tickets {
             &ctx.accounts.ticket_mint,
             &ctx.accounts.seller_ticket,
             &ctx.accounts.escrow_authority.to_account_info(),
+            &ctx.accounts.listing.to_account_info(),
+            &ctx.accounts.escrow_program,
             &ctx.accounts.extra_account_meta_list,
             &ctx.accounts.hook_program,
+            &[seeds],
+        )?;
+        close_vault(
+            &ctx.accounts.token_program,
+            &ctx.accounts.escrow_vault,
+            &ctx.accounts.seller.to_account_info(),
+            &ctx.accounts.escrow_authority.to_account_info(),
             &[seeds],
         )
     }
 
-    pub fn buy_ticket(ctx: Context<BuyTicket>) -> Result<()> {
+    /// `max_price` protects the buyer if the listing is cancelled and relisted
+    /// at a higher price before their transaction lands.
+    pub fn buy_ticket(ctx: Context<BuyTicket>, max_price: u64) -> Result<()> {
         let price = ctx.accounts.listing.price;
+        require!(price <= max_price, TicketError::PriceAboveMaximum);
         let (seller_amount, artist_amount) = split_payment(price, ctx.accounts.event.face_value)?;
         let decimals = ctx.accounts.usdc_mint.decimals;
 
@@ -222,8 +246,17 @@ pub mod anti_scalp_tickets {
             &ctx.accounts.ticket_mint,
             &ctx.accounts.buyer_ticket,
             &ctx.accounts.escrow_authority.to_account_info(),
+            &ctx.accounts.listing.to_account_info(),
+            &ctx.accounts.escrow_program,
             &ctx.accounts.extra_account_meta_list,
             &ctx.accounts.hook_program,
+            &[seeds],
+        )?;
+        close_vault(
+            &ctx.accounts.token_program,
+            &ctx.accounts.escrow_vault,
+            &ctx.accounts.seller.to_account_info(),
+            &ctx.accounts.escrow_authority.to_account_info(),
             &[seeds],
         )?;
 
@@ -254,6 +287,39 @@ pub fn split_payment(price: u64, face_value: u64) -> Result<(u64, u64)> {
     Ok((seller_amount, artist_amount))
 }
 
+/// Rejects payment mints whose transfer fee would shortchange the venue, seller or artist.
+fn assert_no_transfer_fee(mint: &AccountInfo) -> Result<()> {
+    if mint.owner != &spl_token_2022::ID {
+        return Ok(());
+    }
+    let data = mint.try_borrow_data()?;
+    let state = StateWithExtensions::<spl_token_2022::state::Mint>::unpack(&data)?;
+    require!(
+        state.get_extension::<TransferFeeConfig>().is_err(),
+        TicketError::TransferFeeMintNotSupported
+    );
+    Ok(())
+}
+
+/// Returns the empty escrow vault's rent to the seller who funded it.
+fn close_vault<'info>(
+    token_program: &Program<'info, Token2022>,
+    vault: &InterfaceAccount<'info, TokenAccount>,
+    destination: &AccountInfo<'info>,
+    authority: &AccountInfo<'info>,
+    signer_seeds: &[&[&[u8]]],
+) -> Result<()> {
+    token_interface::close_account(CpiContext::new_with_signer(
+        token_program.to_account_info(),
+        CloseAccount {
+            account: vault.to_account_info(),
+            destination: destination.clone(),
+            authority: authority.clone(),
+        },
+        signer_seeds,
+    ))
+}
+
 /// Transfers the single ticket token via Token-2022, forwarding the accounts the
 /// transfer hook needs so Token-2022 can invoke it.
 #[allow(clippy::too_many_arguments)]
@@ -263,6 +329,8 @@ fn move_ticket<'info>(
     mint: &InterfaceAccount<'info, Mint>,
     to: &InterfaceAccount<'info, TokenAccount>,
     authority: &AccountInfo<'info>,
+    listing: &AccountInfo<'info>,
+    escrow_program: &UncheckedAccount<'info>,
     extra_account_meta_list: &UncheckedAccount<'info>,
     hook_program: &Program<'info, TicketHook>,
     signer_seeds: &[&[&[u8]]],
@@ -274,6 +342,8 @@ fn move_ticket<'info>(
         to.to_account_info(),
         authority.clone(),
         &[
+            escrow_program.to_account_info(),
+            listing.clone(),
             extra_account_meta_list.to_account_info(),
             hook_program.to_account_info(),
         ],
@@ -488,6 +558,10 @@ pub struct ListTicket<'info> {
     )]
     pub extra_account_meta_list: UncheckedAccount<'info>,
 
+    /// CHECK: This program; forwarded so the hook can derive the listing PDA.
+    #[account(address = crate::ID)]
+    pub escrow_program: UncheckedAccount<'info>,
+
     pub hook_program: Program<'info, TicketHook>,
     pub token_program: Program<'info, Token2022>,
     pub associated_token_program: Program<'info, AssociatedToken>,
@@ -510,11 +584,14 @@ pub struct CancelListing<'info> {
 
     pub ticket_mint: Box<InterfaceAccount<'info, Mint>>,
 
+    /// Must be the seller's ATA: Token-2022 ATAs have an immutable owner, so the
+    /// ticket cannot later be handed off by reassigning the token account.
     #[account(
-        mut,
-        token::mint = ticket_mint,
-        token::authority = seller,
-        token::token_program = token_program,
+        init_if_needed,
+        payer = seller,
+        associated_token::mint = ticket_mint,
+        associated_token::authority = seller,
+        associated_token::token_program = token_program,
     )]
     pub seller_ticket: Box<InterfaceAccount<'info, TokenAccount>>,
 
@@ -538,8 +615,14 @@ pub struct CancelListing<'info> {
     )]
     pub extra_account_meta_list: UncheckedAccount<'info>,
 
+    /// CHECK: This program; forwarded so the hook can derive the listing PDA.
+    #[account(address = crate::ID)]
+    pub escrow_program: UncheckedAccount<'info>,
+
     pub hook_program: Program<'info, TicketHook>,
     pub token_program: Program<'info, Token2022>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
+    pub system_program: Program<'info, System>,
 }
 
 #[derive(Accounts)]
@@ -632,6 +715,10 @@ pub struct BuyTicket<'info> {
     )]
     pub extra_account_meta_list: UncheckedAccount<'info>,
 
+    /// CHECK: This program; forwarded so the hook can derive the listing PDA.
+    #[account(address = crate::ID)]
+    pub escrow_program: UncheckedAccount<'info>,
+
     pub hook_program: Program<'info, TicketHook>,
     pub token_program: Program<'info, Token2022>,
     pub usdc_token_program: Interface<'info, TokenInterface>,
@@ -657,6 +744,10 @@ pub enum TicketError {
     CannotBuyOwnListing,
     #[msg("Arithmetic overflow")]
     MathOverflow,
+    #[msg("Listing price is above the buyer's maximum")]
+    PriceAboveMaximum,
+    #[msg("Payment mints with transfer fees are not supported")]
+    TransferFeeMintNotSupported,
 }
 
 #[cfg(test)]

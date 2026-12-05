@@ -12,6 +12,7 @@ import {
   ASSOCIATED_TOKEN_PROGRAM_ID,
   TOKEN_2022_PROGRAM_ID,
   TOKEN_PROGRAM_ID,
+  createAccount,
   createAssociatedTokenAccountIdempotentInstruction,
   createMint,
   createTransferCheckedWithTransferHookInstruction,
@@ -306,6 +307,38 @@ describe("anti-scalp-tickets", () => {
     );
   });
 
+  it("blocks deposits into the escrow vault without a listing", async () => {
+    const mint = ticketMint.publicKey;
+    const deposit = async () =>
+      sendAndConfirmTransaction(
+        connection,
+        new Transaction().add(
+          createAssociatedTokenAccountIdempotentInstruction(
+            fanA.publicKey,
+            escrowVault(mint),
+            escrowAuthority(mint),
+            mint,
+            TOKEN_2022_PROGRAM_ID
+          ),
+          await createTransferCheckedWithTransferHookInstruction(
+            connection,
+            ticketAta(mint, fanA.publicKey),
+            mint,
+            escrowVault(mint),
+            fanA.publicKey,
+            BigInt(1),
+            0,
+            [],
+            "confirmed",
+            TOKEN_2022_PROGRAM_ID
+          )
+        ),
+        [fanA]
+      );
+    await expectFailure(deposit, "DepositWithoutListing");
+    assert.equal(await ticketBalance(mint, fanA.publicKey), 1);
+  });
+
   it("rejects listings above 110% of face value", async () => {
     await expectFailure(
       () => listTicket(fanA, ticketMint.publicKey, FACE_VALUE * 4),
@@ -340,31 +373,35 @@ describe("anti-scalp-tickets", () => {
     const sellerBefore = await usdcBalance(fanA.publicKey);
     const buyerBefore = await usdcBalance(fanB.publicKey);
 
-    await program.methods
-      .buyTicket()
-      .accountsPartial({
-        buyer: fanB.publicKey,
-        seller: fanA.publicKey,
-        event: eventPda,
-        ticket: pda([Buffer.from("ticket"), mint.toBuffer()]),
-        listing: pda([Buffer.from("listing"), mint.toBuffer()]),
-        artist: artist.publicKey,
-        usdcMint,
-        buyerUsdc: usdcAta(fanB.publicKey),
-        sellerUsdc: usdcAta(fanA.publicKey),
-        artistUsdc: usdcAta(artist.publicKey),
-        ticketMint: mint,
-        escrowAuthority: escrowAuthority(mint),
-        escrowVault: escrowVault(mint),
-        buyerTicket: ticketAta(mint, fanB.publicKey),
-        extraAccountMetaList: extraMetasPda(mint),
-        hookProgram: hookProgram.programId,
-        tokenProgram: TOKEN_2022_PROGRAM_ID,
-        usdcTokenProgram: TOKEN_PROGRAM_ID,
-      })
-      .preInstructions([computeBudget])
-      .signers([fanB])
-      .rpc();
+    const buy = (maxPrice: number) =>
+      program.methods
+        .buyTicket(new BN(maxPrice))
+        .accountsPartial({
+          buyer: fanB.publicKey,
+          seller: fanA.publicKey,
+          event: eventPda,
+          ticket: pda([Buffer.from("ticket"), mint.toBuffer()]),
+          listing: pda([Buffer.from("listing"), mint.toBuffer()]),
+          artist: artist.publicKey,
+          usdcMint,
+          buyerUsdc: usdcAta(fanB.publicKey),
+          sellerUsdc: usdcAta(fanA.publicKey),
+          artistUsdc: usdcAta(artist.publicKey),
+          ticketMint: mint,
+          escrowAuthority: escrowAuthority(mint),
+          escrowVault: escrowVault(mint),
+          buyerTicket: ticketAta(mint, fanB.publicKey),
+          extraAccountMetaList: extraMetasPda(mint),
+          hookProgram: hookProgram.programId,
+          tokenProgram: TOKEN_2022_PROGRAM_ID,
+          usdcTokenProgram: TOKEN_PROGRAM_ID,
+        })
+        .preInstructions([computeBudget])
+        .signers([fanB])
+        .rpc();
+
+    await expectFailure(() => buy(55 * USDC - 1), "PriceAboveMaximum");
+    await buy(55 * USDC);
 
     assert.equal(await usdcBalance(fanB.publicKey), buyerBefore - 55 * USDC);
     assert.equal(await usdcBalance(fanA.publicKey), sellerBefore + 52.5 * USDC);
@@ -375,6 +412,7 @@ describe("anti-scalp-tickets", () => {
         pda([Buffer.from("listing"), mint.toBuffer()])
       )
     );
+    assert.isNull(await connection.getAccountInfo(escrowVault(mint)));
   });
 
   it("lets a seller cancel a listing and reclaim the ticket", async () => {
@@ -402,6 +440,35 @@ describe("anti-scalp-tickets", () => {
       "ConstraintHasOne"
     );
 
+    const nonAta = await createAccount(
+      connection,
+      fanB,
+      mint,
+      fanB.publicKey,
+      Keypair.generate(),
+      { commitment: "confirmed" },
+      TOKEN_2022_PROGRAM_ID
+    );
+    await expectFailure(
+      () =>
+        program.methods
+          .cancelListing()
+          .accountsPartial({
+            seller: fanB.publicKey,
+            listing: pda([Buffer.from("listing"), mint.toBuffer()]),
+            ticketMint: mint,
+            sellerTicket: nonAta,
+            escrowAuthority: escrowAuthority(mint),
+            escrowVault: escrowVault(mint),
+            extraAccountMetaList: extraMetasPda(mint),
+            hookProgram: hookProgram.programId,
+            tokenProgram: TOKEN_2022_PROGRAM_ID,
+          })
+          .signers([fanB])
+          .rpc(),
+      "AccountNotAssociatedTokenAccount"
+    );
+
     await program.methods
       .cancelListing()
       .accountsPartial({
@@ -420,6 +487,7 @@ describe("anti-scalp-tickets", () => {
       .rpc();
 
     assert.equal(await ticketBalance(mint, fanB.publicKey), 1);
+    assert.isNull(await connection.getAccountInfo(escrowVault(mint)));
   });
 
   it("still blocks P2P transfers after a resale", async () => {

@@ -3,7 +3,9 @@
 //! Token-2022 invokes `transfer_hook` on every transfer of a ticket mint. The hook
 //! only allows transfers that enter or leave the mint's canonical escrow vault
 //! (the Token-2022 ATA owned by the escrow program PDA `["escrow", mint]`), which
-//! forces every secondary sale through the capped resale escrow.
+//! forces every secondary sale through the capped resale escrow. Deposits into
+//! the vault additionally require the escrow program's listing PDA to exist, so a
+//! ticket can only enter escrow as part of `list_ticket` and never gets stranded.
 //!
 //! The hook lives in its own program because the escrow program itself moves
 //! tickets via CPI into Token-2022, and the Solana runtime forbids indirect
@@ -21,7 +23,9 @@ use anchor_spl::{
     token_interface::{Mint, TokenAccount},
 };
 use spl_discriminator::SplDiscriminate;
-use spl_tlv_account_resolution::{account::ExtraAccountMeta, state::ExtraAccountMetaList};
+use spl_tlv_account_resolution::{
+    account::ExtraAccountMeta, seeds::Seed, state::ExtraAccountMetaList,
+};
 use spl_transfer_hook_interface::instruction::ExecuteInstruction;
 
 declare_id!("9j86dxPZnLhA6vpDtb9or6ZDuAGa9nZmLrLYuU1P269W");
@@ -31,17 +35,37 @@ pub const ESCROW_PROGRAM_ID: Pubkey = pubkey!("319EoWmpQ6ErZgP4EPzY4773edZzxC7p1
 
 pub const EXTRA_ACCOUNT_METAS_SEED: &[u8] = b"extra-account-metas";
 pub const ESCROW_SEED: &[u8] = b"escrow";
+pub const LISTING_SEED: &[u8] = b"listing";
+
+/// Account index of the escrow program in the `Execute` instruction (first extra account).
+const ESCROW_PROGRAM_INDEX: u8 = 5;
+/// Account index of the mint in the `Execute` instruction.
+const MINT_INDEX: u8 = 1;
+const EXTRA_ACCOUNT_COUNT: usize = 2;
 
 #[program]
 pub mod ticket_hook {
     use super::*;
 
     /// Creates the `ExtraAccountMetaList` PDA Token-2022 reads before invoking the hook.
-    /// The hook needs no extra accounts, so the list is empty.
+    /// Extra accounts: the escrow program and its listing PDA `["listing", mint]`.
     pub fn initialize_extra_account_meta_list(
         ctx: Context<InitializeExtraAccountMetaList>,
     ) -> Result<()> {
-        let metas: Vec<ExtraAccountMeta> = vec![];
+        let metas = vec![
+            ExtraAccountMeta::new_with_pubkey(&ESCROW_PROGRAM_ID, false, false)?,
+            ExtraAccountMeta::new_external_pda_with_seeds(
+                ESCROW_PROGRAM_INDEX,
+                &[
+                    Seed::Literal {
+                        bytes: LISTING_SEED.to_vec(),
+                    },
+                    Seed::AccountKey { index: MINT_INDEX },
+                ],
+                false,
+                false,
+            )?,
+        ];
         let mut data = ctx.accounts.extra_account_meta_list.try_borrow_mut_data()?;
         ExtraAccountMetaList::init::<ExecuteInstruction>(&mut data, &metas)?;
         Ok(())
@@ -52,10 +76,17 @@ pub mod ticket_hook {
         assert_is_transferring(&ctx.accounts.source_token.to_account_info())?;
 
         let vault = escrow_vault_address(&ctx.accounts.mint.key());
+        if ctx.accounts.source_token.key() == vault {
+            return Ok(());
+        }
         require!(
-            ctx.accounts.source_token.key() == vault
-                || ctx.accounts.destination_token.key() == vault,
+            ctx.accounts.destination_token.key() == vault,
             HookError::TransferNotThroughEscrow
+        );
+        let listing = &ctx.accounts.listing;
+        require!(
+            listing.owner == &ESCROW_PROGRAM_ID && !listing.data_is_empty(),
+            HookError::DepositWithoutListing
         );
         Ok(())
     }
@@ -97,7 +128,7 @@ pub struct InitializeExtraAccountMetaList<'info> {
     #[account(
         init,
         payer = payer,
-        space = ExtraAccountMetaList::size_of(0)?,
+        space = ExtraAccountMetaList::size_of(EXTRA_ACCOUNT_COUNT)?,
         seeds = [EXTRA_ACCOUNT_METAS_SEED, mint.key().as_ref()],
         bump
     )]
@@ -125,6 +156,14 @@ pub struct TransferHook<'info> {
     /// CHECK: Validated by seeds.
     #[account(seeds = [EXTRA_ACCOUNT_METAS_SEED, mint.key().as_ref()], bump)]
     pub extra_account_meta_list: UncheckedAccount<'info>,
+
+    /// CHECK: Fixed address; only used to derive the listing PDA.
+    #[account(address = ESCROW_PROGRAM_ID)]
+    pub escrow_program: UncheckedAccount<'info>,
+
+    /// CHECK: Escrow listing PDA for `mint`; ownership is checked in the handler.
+    #[account(seeds = [LISTING_SEED, mint.key().as_ref()], bump, seeds::program = ESCROW_PROGRAM_ID)]
+    pub listing: UncheckedAccount<'info>,
 }
 
 #[error_code]
@@ -133,4 +172,6 @@ pub enum HookError {
     TransferNotThroughEscrow,
     #[msg("The transfer hook was invoked outside of a token transfer")]
     IsNotCurrentlyTransferring,
+    #[msg("Tickets can only enter escrow through list_ticket")]
+    DepositWithoutListing,
 }
