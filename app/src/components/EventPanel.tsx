@@ -158,6 +158,7 @@ export function EventPanel({ selected, setSelected, run, refreshKey }: Props) {
             {event.minted >= event.maxSupply ? 'SOLD OUT' : `> Buy ticket · ${formatUsdc(event.faceValue)} USDC`}
           </button>
 
+          <div className="table-scroll">
           <table>
             <thead>
               <tr>
@@ -179,6 +180,7 @@ export function EventPanel({ selected, setSelected, run, refreshKey }: Props) {
               )}
             </tbody>
           </table>
+          </div>
         </>
       )}
     </section>
