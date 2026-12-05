@@ -80,8 +80,10 @@ function Dashboard() {
           {mode === 'live' && <WalletMultiButton />}
         </div>
       </header>
-      {mode === 'sim' && <SimulationView />}
-      {mode === 'live' && (
+      <div hidden={mode !== 'sim'}>
+        <SimulationView />
+      </div>
+      <div hidden={mode !== 'live'}>
       <main>
         <div className="column">
           <UsdcPanel usdcMint={usdcMint} setUsdcMint={setUsdcMint} run={run} refreshKey={refreshKey} />
@@ -92,7 +94,7 @@ function Dashboard() {
           <EventPanel selected={selectedEvent} setSelected={setSelectedEvent} run={run} refreshKey={refreshKey} />
         </div>
       </main>
-      )}
+      </div>
     </div>
   )
 }
