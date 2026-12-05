@@ -43,6 +43,7 @@ function useSimulation() {
   const step = useCallback(() => {
     if (queue.length === 0) return setPlaying(false)
     const { state: next, result } = apply(state, queue[0], rng.current)
+    if (queue.length === 1) setPlaying(false)
     setPrev(state)
     setState(next)
     setQueue(queue.slice(1))
