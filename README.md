@@ -8,9 +8,9 @@ Built for independent and grassroots live music venues, this protocol eliminates
 
 ## Demo
 
-[![Simulation mode demo: synthetic wallets replaying every protocol action](docs/simulation-demo.gif)](docs/simulation-demo.mp4)
+[![Guided demo: the camera zooms into each feature with labels and subtitles](docs/simulation-demo.gif)](docs/simulation-demo.mp4)
 
-**[Watch the full 2-minute demo (MP4)](docs/simulation-demo.mp4)**: the app's Simulation mode replays all 23 protocol actions with synthetic wallets. It shows primary sales, capped resales with the 50/50 artist markup split, and every blocked scalping attempt (direct transfers, outside marketplaces, spoofed hook calls, over-cap listings). Open it locally at `http://localhost:5173/#sim`; no wallet or validator is needed.
+**[Watch the full guided demo (MP4, 1:49)](docs/simulation-demo.mp4)**: a walkthrough of the app's Simulation mode replaying all 23 protocol actions. The camera zooms into each panel as it is described, with labelled callouts and subtitles. It covers primary sales, capped resales with the 50/50 artist markup split, and every blocked scalping attempt (direct transfers, outside marketplaces, spoofed hook calls, over-cap listings). Open it locally at `http://localhost:5173/#sim`; no wallet or validator is needed.
 
 ---
 
