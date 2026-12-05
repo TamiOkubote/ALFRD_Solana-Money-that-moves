@@ -9,6 +9,7 @@ import { UsdcPanel } from './components/UsdcPanel'
 import type { ActivityEntry, RunAction } from './lib/activity'
 import { RPC_URL, explorerUrl, shortKey } from './lib/config'
 import { HOOK_PROGRAM_ID, PROGRAM_ID } from './lib/program'
+import { BANNER } from './lib/ascii'
 
 const DEVNET_USDC = '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU'
 
@@ -42,18 +43,22 @@ function Dashboard() {
   return (
     <div className="layout">
       <header>
-        <div>
-          <h1>Anti-Scalp Tickets</h1>
+        <div className="brand">
+          <pre className="banner" aria-label="Anti-Scalp Tickets">{BANNER}</pre>
+          <p className="tagline">
+            &gt; TICKETS FOR GRASSROOTS GIGS. NO SCALPERS. RESALE CAPPED AT 110%. ARTISTS GET HALF THE MARKUP.
+            <span className="cursor">█</span>
+          </p>
           <p className="muted small">
-            Escrow{' '}
+            ESCROW{' '}
             <a href={explorerUrl('address', PROGRAM_ID.toBase58())} target="_blank" rel="noreferrer">
               {shortKey(PROGRAM_ID)}
             </a>{' '}
-            · Hook{' '}
+            · HOOK{' '}
             <a href={explorerUrl('address', HOOK_PROGRAM_ID.toBase58())} target="_blank" rel="noreferrer">
               {shortKey(HOOK_PROGRAM_ID)}
             </a>{' '}
-            · {RPC_URL}
+            · RPC {RPC_URL}
           </p>
         </div>
         <WalletMultiButton />

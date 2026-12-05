@@ -12,6 +12,8 @@ import {
   type EventInfo,
 } from '../lib/actions'
 import type { RunAction } from '../lib/activity'
+import { bar } from '../lib/ascii'
+import { AsciiTicket } from './AsciiTicket'
 import { RESALE_CAP_PERCENT, explorerUrl, formatUsdc, shortKey, toBaseUnits, toInputValue } from '../lib/config'
 
 interface EventRow extends EventInfo {
@@ -104,11 +106,16 @@ export function EventPanel({ selected, setSelected, run, refreshKey }: Props) {
     loadTickets().catch((e) => setLoadError(String(e)))
   }, [loadTickets, refreshKey])
 
-  if (!provider) return <section className="card">Connect a wallet to browse events.</section>
+  if (!provider) return (
+      <section className="card">
+        <h2>03 · Fans: buy, resell, try to scalp</h2>
+        <p className="muted">&gt; connect a wallet to browse gigs<span className="cursor">█</span></p>
+      </section>
+    )
 
   return (
     <section className="card">
-      <h2>3. Fans: buy, resell, and try to scalp</h2>
+      <h2>03 · Fans: buy, resell, try to scalp</h2>
       <label>
         Event
         <select value={selected} onChange={(e) => setSelected(e.target.value)}>
@@ -125,33 +132,36 @@ export function EventPanel({ selected, setSelected, run, refreshKey }: Props) {
       {event && (
         <>
           <dl className="facts">
-            <dt>Face value</dt>
+            <dt>FACE VALUE</dt>
             <dd>{formatUsdc(event.faceValue)} USDC</dd>
-            <dt>Resale cap ({RESALE_CAP_PERCENT}%)</dt>
-            <dd>{formatUsdc(Math.floor((event.faceValue * RESALE_CAP_PERCENT) / 100))} USDC</dd>
-            <dt>Sold</dt>
+            <dt>RESALE CAP</dt>
             <dd>
-              {event.minted} / {event.maxSupply}
+              {formatUsdc(Math.floor((event.faceValue * RESALE_CAP_PERCENT) / 100))} USDC{' '}
+              <span className="muted">({RESALE_CAP_PERCENT}%)</span>
             </dd>
-            <dt>Opening artist</dt>
+            <dt>SOLD</dt>
+            <dd>
+              <span className="meter">[{bar(event.minted, event.maxSupply)}]</span> {event.minted}/{event.maxSupply}
+            </dd>
+            <dt>ARTIST</dt>
             <dd>
               <a href={explorerUrl('address', event.artist.toBase58())} target="_blank" rel="noreferrer">
                 {shortKey(event.artist)}
-              </a>
+              </a>{' '}
+              <span className="muted">gets 50% of markup</span>
             </dd>
           </dl>
           <button
             disabled={event.minted >= event.maxSupply}
             onClick={() => run('Buy ticket at face value', () => mintTicket(provider, event), (r) => r.sig)}
           >
-            Buy primary ticket ({formatUsdc(event.faceValue)} USDC)
+            {event.minted >= event.maxSupply ? 'SOLD OUT' : `> Buy ticket · ${formatUsdc(event.faceValue)} USDC`}
           </button>
 
           <table>
             <thead>
               <tr>
-                <th>#</th>
-                <th>Ticket mint</th>
+                <th>Ticket</th>
                 <th>Status</th>
                 <th>Actions</th>
               </tr>
@@ -162,8 +172,8 @@ export function EventPanel({ selected, setSelected, run, refreshKey }: Props) {
               ))}
               {tickets.length === 0 && (
                 <tr>
-                  <td colSpan={4} className="muted">
-                    No tickets minted yet.
+                  <td colSpan={3} className="muted">
+                    &gt; no tickets sold yet
                   </td>
                 </tr>
               )}
@@ -190,9 +200,9 @@ function TicketActions({ ticket, event, run }: { ticket: TicketRow; event: Event
 
   return (
     <tr>
-      <td>{ticket.serial}</td>
       <td>
-        <a href={explorerUrl('address', ticket.mint.toBase58())} target="_blank" rel="noreferrer">
+        <AsciiTicket serial={ticket.serial} status={ticket.listing ? 'listed' : ticket.owned ? 'owned' : 'held'} />
+        <a className="small" href={explorerUrl('address', ticket.mint.toBase58())} target="_blank" rel="noreferrer">
           {shortKey(ticket.mint)}
         </a>
       </td>
@@ -211,6 +221,7 @@ function TicketActions({ ticket, event, run }: { ticket: TicketRow; event: Event
               >
                 List
               </button>
+              <span className="muted small">max {formatUsdc(Math.floor((event.faceValue * RESALE_CAP_PERCENT) / 100))}</span>
             </div>
             <div className="row">
               <input value={recipient} onChange={(e) => setRecipient(e.target.value.trim())} placeholder="Friend's wallet" />
